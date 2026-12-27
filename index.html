@@ -213,7 +213,7 @@ painel(){
  `<div class="card s12"><h3>Filamento a acabar</h3>${rows(low,f=>`<div class="row"><div class="spool ${rb(f)}" style="--p:${Math.max(0,Math.min(100,stock(f.id)/10))};--c:${corHex(f.cor)}"></div><div class="t">${esc(filNome(f.id))}</div><span class="low">${Math.round(stock(f.id))} g</span></div>`,'Sem alertas.')}</div></div>`},
 enc(){const q=busca.toLowerCase();return `<div class="bar">${add('enc','Nova encomenda')}</div><input id="q" placeholder="Procurar cliente, peça ou estado" value="${esc(busca)}"><h2>Encomendas</h2><div id="res">${encRows(q)}</div>`},
 fil(){return `<div class="bar">${add('fil','Novo filamento')}</div>`+rows(list('fil'),f=>{const s=stock(f.id);return`<div class="row"><div class="spool ${rb(f)}" style="--p:${Math.max(0,Math.min(100,s/10))};--c:${corHex(f.cor)}"></div><div class="t"><b>${esc(filNome(f.id))}</b><small class="${s<=num(f.min)?'low':''}">${Math.round(s)} g disponíveis · ${eur(num(f.precoKg))}/kg</small></div>${acts('fil',f.id)}</div>`},'Começa por registar os filamentos que tens em casa.')},
-comp(){return `<div class="bar">${add('comp','Registar compra')}</div>`+listaCompras()+stats([['Total investido',eur(soma(list('comp'),c=>num(c.valor)))],['A caminho',list('comp').filter(c=>c.estado!=='Recebida').length]])+'<h2>Compras para mim</h2>'+rows(list('comp'),c=>`<div class="row"><div class="t"><b>${esc(filNome(c.fil)||'Filamento')}</b><small>${esc(c.data)} · ${esc(c.bobines)} × ${esc(c.peso)} g · ${esc(c.loja)} · ${esc(c.estado)}</small></div><b>${eur(num(c.valor))}</b>${acts('comp',c.id)}</div>`,'Ainda sem compras. O stock sobe quando marcares uma compra como Recebida.')},
+comp(){return vistaCompras()},
 gas(){return `<div class="bar">${add('gas','Registar gasto')}</div>`+stats([['Total de gastos',eur(soma(gastos(),g=>num(g.valor)))]])+'<h2>Gastos</h2>'+rows(gastos(),g=>`<div class="row"><div class="t"><b>${esc(g.cat)}</b><small>${esc(g.data)} · ${esc(g.desc)}</small></div><b>${eur(num(g.valor))}</b>${g.auto?`<button data-e="enc:${esc(g.auto)}">Ver encomenda</button>`:acts('gas',g.id)}</div>`,'Sem gastos registados.')},
 def(){const c=cfg();return `<h2>Definições</h2><label>Dinheiro que a empresa tem hoje, para começar (€)<input id="c_inicial" inputmode="decimal" value="${esc(c.inicial)}"></label><label>Custo por hora de impressora (€): luz e desgaste<input id="c_hora" inputmode="decimal" value="${esc(c.hora)}"></label><label>Margem que queres ganhar (%)<input id="c_margem" inputmode="decimal" value="${esc(c.margem)}"></label><label>Horas de impressão por dia<input id="c_dia" inputmode="decimal" value="${esc(c.dia)}"></label><button class="pri" id="cs">Guardar definições</button><h2>Cópia de segurança</h2><button data-x="1">Exportar cópia</button><label>Importar uma cópia<input type="file" id="imp" accept=".json,application/json"></label><p><small>Usados no custo e preço sugerido de cada nova encomenda.</small></p>`}};
 function encRows(q){return rows(list('enc').filter(e=>[e.cliente,e.peca,e.estado,e.contacto].join(' ').toLowerCase().includes(q)),e=>{const c=custos(e);return`<div class="row"><div class="t"><b>${esc(e.cliente)}</b> — ${esc(e.qtd)}× ${esc(e.peca)}<small>${esc(e.data)} · ${esc(e.estado)} · ${e.pago==='Sim'?'Pago':'Por pagar'} · ${esc(e.contacto)}</small><small>${eur(num(e.preco))}, custo ${eur(c.total)}, lucro ${eur(c.lucro)} (${c.m.toFixed(0)}%)</small></div><div class="chips" style="width:100%;padding:0;flex-wrap:wrap">${['Nova','A imprimir','Pronta','Entregue','Cancelada'].map(x=>`<button data-est="${esc(e.id)}:${x}" aria-pressed="${x===e.estado}">${x}</button>`).join('')}</div><button class="${e.pago==='Sim'?'':'pri'}" data-pago="${esc(e.id)}">${e.pago==='Sim'?'✓ Paga':'Marcar paga'}</button>${acts('enc',e.id)}</div>`},'Nenhuma encomenda para mostrar.')}
@@ -379,6 +379,29 @@ function pedir(id){
   const q={...m.q,unid:n(),cliente:$('p_cli').value.trim(),peca:nomeProd(m)||m.nome,prazo:$('p_prazo').value};
   if(await paraEnc('c'+Date.now().toString(36),q,num($('p_preco').value))){$('dlg').close();tab='enc';busca='';anim=true;render()}else $('ok').disabled=false};
  $('dlg').showModal()}
+function novaCompra(){
+ if(!ready)return;
+ const fils=list('fil');
+ if(!fils.length){alertar('Regista primeiro os filamentos em Filamentos (podem ter 0 g).');return}
+ const linha=()=>`<div class="row nl"><div class="g"><label>Filamento<select class="nf"><option value="">Escolher</option>${fils.map(f=>`<option value="${esc(f.id)}">${esc(filNome(f.id))}</option>`).join('')}</select></label><label>Nº de bobines<input class="nb" inputmode="numeric" value="1"></label><label>Gramas por bobine<input class="np" inputmode="numeric" value="1000"></label><label>Preço destas bobines (€)<input class="nv" inputmode="decimal"></label></div></div>`;
+ $('dlg').innerHTML=`<h2>Nova compra</h2><div id="nls">${linha()}</div><button id="ml">+ Outro filamento</button><label>Loja<input id="nloja"></label><p id="nerr" class="low"></p><div class="bar"><button id="no">Cancelar</button><button class="pri" id="ok">Registar compra</button></div>`;
+ $('dlg').oninput=null;
+ $('ml').onclick=()=>$('nls').insertAdjacentHTML('beforeend',linha());
+ $('no').onclick=()=>$('dlg').close();
+ $('ok').onclick=async()=>{
+  const ls=[...document.querySelectorAll('.nl')].map(l=>({fil:l.querySelector('.nf').value,bobines:num(l.querySelector('.nb').value),peso:num(l.querySelector('.np').value),valor:num(l.querySelector('.nv').value)})).filter(l=>l.fil&&l.bobines>0&&l.peso>0);
+  if(!ls.length){$('nerr').textContent='Escolhe pelo menos um filamento e o número de bobines.';return}
+  $('ok').disabled=true;const lote='l'+Date.now().toString(36),loja=$('nloja').value.trim();
+  for(const[i,l]of ls.entries())if(!await save('comp',lote+i,{...l,loja,lote,data:hoje(),estado:'A caminho'})){$('ok').disabled=false;return}
+  $('dlg').close()};
+ $('dlg').showModal()}
+async function receber(ids){for(const id of ids){const c=D.comp[id];if(c&&c.estado!=='Recebida'&&!await save('comp',id,{...c,estado:'Recebida'}))break}}
+function vistaCompras(){
+ const all=list('comp'),lotes={};all.filter(c=>c.estado!=='Recebida').forEach(c=>(lotes[c.lote||c.id]=lotes[c.lote||c.id]||[]).push(c));
+ const linha=(c,extra)=>`<div class="row"><div class="t"><b>${esc(c.bobines)} × ${esc(filNome(c.fil)||'Filamento')}</b><small>${esc(c.peso)} g cada · ${eur(num(c.valor))}</small></div>${extra}${acts('comp',c.id)}</div>`;
+ return `<div class="bar"><button class="pri" data-nc="1">Nova compra</button></div>`+listaCompras()+'<h2>À espera de chegar</h2>'+
+ rows(Object.entries(lotes),([k,ls])=>`<div class="card" style="margin-bottom:10px"><h3>${esc(ls[0].data)}${ls[0].loja?' · '+esc(ls[0].loja):''}</h3>${ls.map(c=>linha(c,`<button data-rec="${esc(c.id)}">Recebi</button>`)).join('')}<button class="pri" data-recl="${esc(k)}">✓ Recebi tudo (${eur(soma(ls,c=>num(c.valor)))})</button></div>`,'Nada por chegar.')+
+ '<h2>Já recebidas</h2>'+stats([['Total investido',eur(soma(all,c=>num(c.valor)))]])+rows(all.filter(c=>c.estado==='Recebida'),c=>linha(c,`<small>${esc(c.data)}</small>`),'Ainda sem compras recebidas.')}
 const T={painel:'Painel',cat:'Catálogo',fila:'Fila',falha:'Falhas',ent:'Entradas',orc:'Orçamentos',enc:'Encomendas',fil:'Filamentos',comp:'Compras',gas:'Gastos',def:'Definições'};
 function render(){
  const G=[['Trabalho',['painel','enc','orc','fila','cat']],['Stock',['fil','comp','falha']],['Dinheiro',['ent','gas']],['App',['def']]],IC={painel:'🏠',enc:'📦',orc:'🧾',fila:'🖨️',cat:'⭐',fil:'🧵',comp:'🛒',falha:'⚠️',ent:'💰',gas:'💸',def:'⚙️'};
@@ -398,6 +421,9 @@ document.addEventListener('click',ev=>{
  if(d.buy){const[fil,n]=d.buy.split(':');open_('comp','',{fil,bobines:n,estado:'A caminho'});return}
  if(d.ped){pedir(d.ped);return}
  if(d.pago){const o=D.enc[d.pago];if(o){b.disabled=true;save('enc',d.pago,{...o,pago:o.pago==='Sim'?'Não':'Sim'})}return}
+ if(d.nc){novaCompra();return}
+ if(d.rec){b.disabled=true;receber([d.rec]);return}
+ if(d.recl){b.disabled=true;receber(list('comp').filter(c=>(c.lote||c.id)===d.recl).map(c=>c.id));return}
  if(d.go){tab='orc';render();qact('novo',b);return}
  if(d.o){qact(d.o,b);return}
  if(b.id==='mais'){$('nav').classList.toggle('open');return}
